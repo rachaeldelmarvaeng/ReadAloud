@@ -238,6 +238,13 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     inner class SpeechBridge {
         @JavascriptInterface
+        fun openUrl(url: String) {
+            main.post {
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {}
+            }
+        }
+
+        @JavascriptInterface
         fun voices(): String {
             val arr = JSONArray()
             val counts = HashMap<String, Int>()

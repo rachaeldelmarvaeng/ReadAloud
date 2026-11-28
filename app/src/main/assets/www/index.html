@@ -132,6 +132,10 @@ kbd { font-family: inherit; font-size: .85em; border: 1px solid var(--line); bor
 .s { cursor: pointer; border-radius: 4px; padding: 1px 0; transition: background-color .15s; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .s:hover { background: var(--accent-soft); }
 .s.cur { background: var(--mark); color: var(--mark-ink); box-shadow: 0 0 0 2px var(--mark); }
+.s.verse { color: var(--muted); }
+.s.verse.cur { color: var(--mark-ink); }
+a.ref { color: var(--accent); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+a.ref::after { content: " ↗"; font-size: .8em; }
 .s mark { background: var(--mark-word); color: var(--mark-ink); border-radius: 3px; }
 .empty-page { color: var(--muted); font-style: italic; margin: 0; }
 .status { color: var(--muted); }
@@ -367,14 +371,18 @@ if (window.AndroidTTS) (() => {
     let parts;
     if (segmenter) parts = Array.from(segmenter.segment(text), s => s.segment);
     else parts = text.match(/[^.!?…]+(?:[.!?…]+["'”’)\]]*|$)\s*/g) || [text];
-    const out = [];
+    const out = []; let carry = '';
     for (let p of parts) {
       p = p.trim();
       if (!p) continue;
-      // Join tiny fragments (e.g. "1." or "Fig.") onto the previous sentence
+      // A list number such as "1." belongs to the sentence after it
+      if (carry) { p = carry + ' ' + p; carry = ''; }
+      if (/^\d{1,3}[.)]$/.test(p)) { carry = p; continue; }
+      // Join other tiny fragments (e.g. "Fig.") onto the previous sentence
       if (out.length && p.length < 4) out[out.length - 1] += ' ' + p;
       else out.push(p);
     }
+    if (carry) out.push(carry);
     return out;
   }
   function isHeading(t) {
@@ -392,6 +400,86 @@ if (window.AndroidTTS) (() => {
       }
       return m;
     });
+  }
+
+
+  // ---------- Bible references ----------
+  // References such as "Matthew 11:28-30" open on Bible Gateway (NIV) instead of being read,
+  // and verses written out right after a reference (starting with its verse number) are skipped.
+  const BOOKS = ['Genesis','Gen','Exodus','Exod','Ex','Leviticus','Lev','Numbers','Num','Deuteronomy','Deut','Joshua','Josh','Judges','Judg','Ruth',
+    'Samuel','Sam','Kings','Kgs','Chronicles','Chron','Chr','Ezra','Nehemiah','Neh','Esther','Esth','Job','Psalms','Psalm','Ps','Pss','Proverbs','Prov','Pr',
+    'Ecclesiastes','Eccles','Eccl','Ecc','Song of Solomon','Song of Songs','Song','Isaiah','Isa','Jeremiah','Jer','Lamentations','Lam','Ezekiel','Ezek','Daniel','Dan',
+    'Hosea','Hos','Joel','Amos','Obadiah','Obad','Jonah','Micah','Mic','Nahum','Nah','Habakkuk','Hab','Zephaniah','Zeph','Haggai','Hag','Zechariah','Zech','Malachi','Mal',
+    'Matthew','Matt','Mt','Mark','Mk','Luke','Lk','John','Jn','Acts','Romans','Rom','Corinthians','Cor','Galatians','Gal','Ephesians','Eph','Philippians','Phil',
+    'Colossians','Col','Thessalonians','Thess','Timothy','Tim','Titus','Philemon','Philem','Hebrews','Heb','James','Jas','Peter','Pet','Jude','Revelation','Rev'];
+  const SEP = '\\s*[^\\w\\s,;]\\s*';        // ":" or a symbol the PDF font could not show
+  const DASH = '\\s*[^\\w\\s,;.:!?]\\s*';  // "-" or a symbol the PDF font could not show
+  const REF = new RegExp('(?<![A-Za-z])((?:[1-3]|I{1,3})\\s*)?(' + BOOKS.sort((a, b) => b.length - a.length).join('|') +
+    ')\\.?\\s+(\\d{1,3})' + SEP + '(\\d{1,3})(?:' + DASH + '(\\d{1,3}))?(?!\\d)', 'g');
+  function findRefs(text) {
+    const out = [];
+    for (const mm of text.matchAll(REF)) {
+      let num = (mm[1] || '').trim().replace(/^III$/, '3').replace(/^II$/, '2').replace(/^I$/, '1');
+      const book = (num ? num + ' ' : '') + mm[2];
+      const start = +mm[4], end = mm[5] ? +mm[5] : start;
+      if (end < start) continue;
+      const label = `${book} ${mm[3]}:${start}${end > start ? '-' + end : ''}`;
+      const url = 'https://www.biblegateway.com/passage/?search=' + encodeURIComponent(label).replace(/%20/g, '+') + '&version=NIV';
+      out.push({ index: mm.index, length: mm[0].length, label, url, start, end });
+    }
+    return out;
+  }
+  function annotate(model) {
+    let pending = null;   // verse range we expect to see written out next
+    for (const m of model) {
+      m.meta = m.sents.map(() => ({}));
+      for (const para of m.paras) {
+        let i = para.from;
+        if (pending) {
+          // Skip sentences that start with a verse number in the range, plus the sentences in between,
+          // until the last verse of the range has started.
+          let verse = 0;
+          for (; i < para.to; i++) {
+            const lead = /^\s*(\d{1,3})\s+\S/.exec(m.sents[i]);
+            const n = lead ? +lead[1] : 0;
+            if (n >= Math.max(pending.start, verse) && n <= pending.end) verse = n;
+            else if (!(verse && verse < pending.end)) break;
+            m.meta[i].skip = true;
+          }
+          if (verse && pending.owner) pending.owner.auto = true;
+          if (verse && i >= para.to && verse < pending.end) { pending.start = verse; continue; }
+          pending = null;
+        }
+        for (; i < para.to; i++) {
+          const refs = findRefs(m.sents[i]);
+          if (!refs.length) continue;
+          m.meta[i].refs = refs;
+          const rest = m.sents[i].replace(REF, '').replace(/^\s*(read|see|from|in)\b/i, '').replace(/[\s.,:;()\[\]"'“”‘’-]/g, '');
+          if (rest.length <= 3) m.meta[i].auto = true;   // a line that is just the reference, like "Read Matthew 11:28-30"
+          const last = refs[refs.length - 1];
+          pending = { start: last.start, end: last.end, owner: m.meta[i] };
+        }
+      }
+    }
+    return model;
+  }
+  function openLink(url) {
+    try { if (window.AndroidTTS && AndroidTTS.openUrl) { AndroidTTS.openUrl(url); return true; } } catch (e) {}
+    const w = window.open(url, '_blank', 'noopener');
+    return !!w;
+  }
+  function sentNode(el, i) {
+    const text = model[page].sents[i], meta = model[page].meta[i] || {};
+    el.innerHTML = '';
+    if (!meta.refs) { el.textContent = text; return; }
+    let at = 0;
+    for (const r of meta.refs) {
+      el.append(text.slice(at, r.index));
+      const a = document.createElement('a'); a.className = 'ref'; a.href = r.url; a.target = '_blank'; a.rel = 'noopener';
+      a.textContent = text.slice(r.index, r.index + r.length); a.title = 'Open ' + r.label + ' on Bible Gateway';
+      el.append(a); at = r.index + r.length;
+    }
+    el.append(text.slice(at));
   }
 
   // ---------- PDF text extraction ----------
@@ -572,7 +660,7 @@ if (window.AndroidTTS) (() => {
 
   function openDoc(d) {
     doc = d;
-    model = buildModel(d.pages);
+    model = annotate(buildModel(d.pages));
     const pos = d.example ? null : store.get('pos:' + d.id, null);
     page = pos ? Math.min(pos.page, model.length - 1) : 0;
     sent = pos ? pos.sent : 0;
@@ -605,7 +693,8 @@ if (window.AndroidTTS) (() => {
       if (para.hd) p.className = 'hd';
       for (let i = para.from; i < para.to; i++) {
         const s = document.createElement('span'); s.className = 's'; s.dataset.i = i;
-        s.textContent = m.sents[i];
+        if (m.meta[i].skip) { s.classList.add('verse'); s.title = 'Not read aloud: opens on Bible Gateway'; }
+        sentNode(s, i);
         p.appendChild(s);
         if (i < para.to - 1) p.appendChild(document.createTextNode(' '));
       }
@@ -621,7 +710,7 @@ if (window.AndroidTTS) (() => {
   }
   let curEl = null;
   function markCurrent(scroll) {
-    if (curEl) { curEl.classList.remove('cur'); curEl.textContent = curEl.textContent; }
+    if (curEl) { curEl.classList.remove('cur'); if (curEl.isConnected) sentNode(curEl, +curEl.dataset.i); }
     curEl = $('sheet').querySelector(`.s[data-i="${sent}"]`);
     if (curEl) { curEl.classList.add('cur'); if (scroll) keepVisible(curEl); }
     savePos();
@@ -709,6 +798,9 @@ if (window.AndroidTTS) (() => {
     synth.cancel();
     const m = model[page];
     if (!m.sents.length) { setTimeout(() => { if (my === runId) advance(); }, 300); return; }
+    const meta = m.meta[sent] || {};
+    if (meta.skip) { setTimeout(() => { if (my === runId) advance(); }, 30); return; }
+    if (meta.auto && meta.refs) { openPassage(meta.refs[0]); return; }
     const said = speechText(m.sents[sent]);
     if (!said.trim()) { setTimeout(() => { if (my === runId) advance(); }, 50); return; }
     const parts = chunk(said);
@@ -737,6 +829,20 @@ if (window.AndroidTTS) (() => {
     if (page < model.length - 1) { page++; sent = 0; renderPage(); speakCurrent(); return; }
     stop(); toast('You reached the end of this file.');
   }
+  // Pause, move past the written-out verses, and open the passage on Bible Gateway.
+  function openPassage(ref) {
+    stop();
+    let p = page, s = sent + 1;
+    while (p < model.length) {
+      if (s >= model[p].sents.length) { p++; s = 0; continue; }
+      if (!model[p].meta[s].skip) break;
+      s++;
+    }
+    if (p >= model.length) { p = model.length - 1; s = Math.max(0, model[p].sents.length - 1); }
+    goTo(p, s, false);
+    if (openLink(ref.url)) toast(`Opened ${ref.label} on Bible Gateway. Press play when you're back to carry on.`, 6000);
+    else toast(`Tap ${ref.label} on the page to open it on Bible Gateway, then press play to carry on.`, 7000);
+  }
   function play() {
     if (!synth) { toast('This browser cannot read text aloud. Try Chrome, Edge or Safari.', 6000); return; }
     if (!model.length) return;
@@ -747,7 +853,7 @@ if (window.AndroidTTS) (() => {
     if (!playing) return;
     playing = false; runId++;
     if (synth) synth.cancel();
-    if (curEl) curEl.textContent = curEl.textContent;
+    if (curEl && curEl.isConnected) sentNode(curEl, +curEl.dataset.i);
     updateButtons(); savePos();
     try { wakeLock && wakeLock.release(); } catch {} wakeLock = null;
   }
@@ -784,6 +890,8 @@ if (window.AndroidTTS) (() => {
   $('seek').onchange = e => goTo(+e.target.value - 1, 0);
   $('pageInput').onchange = e => { const v = parseInt(e.target.value, 10); if (v >= 1) goTo(v - 1, 0); else e.target.value = page + 1; };
   $('sheet').onclick = e => {
+    const a = e.target.closest('a.ref');
+    if (a) { stop(); if (window.AndroidTTS && AndroidTTS.openUrl) { e.preventDefault(); AndroidTTS.openUrl(a.href); } return; }
     const s = e.target.closest('.s'); if (!s) return;
     goTo(page, +s.dataset.i, true);
   };
