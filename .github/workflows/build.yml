@@ -59,9 +59,10 @@ jobs:
         run: |
           TITLE="Read Aloud (build ${{ github.run_number }})"
           NOTES="Download ReadAloud.apk on your phone and open it to install or update."
-          if gh release delete latest --yes --cleanup-tag; then
-            gh release create latest ReadAloud.apk --title "$TITLE" --notes "$NOTES"
-          else
+          if gh release view latest >/dev/null 2>&1; then
+            gh release delete latest --yes --cleanup-tag || true
+          fi
+          if ! gh release create latest ReadAloud.apk --title "$TITLE" --notes "$NOTES"; then
             gh release upload latest ReadAloud.apk --clobber
             gh release edit latest --title "$TITLE" --notes "$NOTES"
           fi
