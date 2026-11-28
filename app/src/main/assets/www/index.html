@@ -683,6 +683,12 @@ if (window.AndroidTTS) (() => {
   const currentVoice = () => voices.find(v => v.voiceURI === settings.voiceURI) || null;
 
   // ---------- Speech ----------
+  // Verse numbers ("28 Come to me ... rest. 29 Take my yoke") stay on screen but are not
+  // spoken. They are blanked with spaces so word highlighting keeps its place.
+  const VERSE = /(^|[.!?;:]["'”’)\]]*\s+)(\d{1,3})(?=\s+["'“‘(]?[A-Z])/g;
+  function speechText(text) {
+    return text.replace(VERSE, (m, pre, num) => (+num >= 1 && +num <= 176) ? pre + ' '.repeat(num.length) : m);
+  }
   function chunk(text) {
     // Long sentences are split so browsers do not cut them off part-way.
     const out = []; let start = 0;
@@ -703,7 +709,9 @@ if (window.AndroidTTS) (() => {
     synth.cancel();
     const m = model[page];
     if (!m.sents.length) { setTimeout(() => { if (my === runId) advance(); }, 300); return; }
-    const parts = chunk(m.sents[sent]);
+    const said = speechText(m.sents[sent]);
+    if (!said.trim()) { setTimeout(() => { if (my === runId) advance(); }, 50); return; }
+    const parts = chunk(said);
     let k = 0;
     const next = () => {
       if (my !== runId || !playing) return;
