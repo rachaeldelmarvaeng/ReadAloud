@@ -1,0 +1,844 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Read Aloud</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#f3f5f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#10141a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&display=swap">
+<style>
+/* Layout: one calm reading column (about 65ch) with a fixed player bar along the bottom, like a highlighter moving through a printed handout. */
+:root {
+  --bg: #f3f5f8;
+  --surface: #ffffff;
+  --ink: #1a2230;
+  --muted: #5a6575;
+  --line: #d9dfe7;
+  --accent: #2c56c9;
+  --accent-ink: #ffffff;
+  --accent-soft: #e4ebfb;
+  --mark: #fff0a8;
+  --mark-word: #ffd348;
+  --mark-ink: #1a2230;
+  --danger: #b3261e;
+  --shadow: 0 -6px 24px rgba(26, 34, 48, .08);
+  --font-text: "Atkinson Hyperlegible", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-display: "Bricolage Grotesque", "Atkinson Hyperlegible", system-ui, sans-serif;
+  --read-size: 1.25rem;
+  --bar-h: 150px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #10141a; --surface: #171c24; --ink: #e5e9ef; --muted: #9aa4b2; --line: #2a323d;
+    --accent: #86a8ff; --accent-ink: #0c1220; --accent-soft: #1f2a42;
+    --mark: #4b3f12; --mark-word: #8a6a10; --mark-ink: #fff6d6; --danger: #ff8a80;
+    --shadow: 0 -6px 24px rgba(0, 0, 0, .4);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #10141a; --surface: #171c24; --ink: #e5e9ef; --muted: #9aa4b2; --line: #2a323d;
+  --accent: #86a8ff; --accent-ink: #0c1220; --accent-soft: #1f2a42;
+  --mark: #4b3f12; --mark-word: #8a6a10; --mark-ink: #fff6d6; --danger: #ff8a80;
+  --shadow: 0 -6px 24px rgba(0, 0, 0, .4);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { min-height: 100%; }
+body {
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font-text); font-size: 16px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+
+.wrap { max-width: 46rem; margin: 0 auto; }
+header.top {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg);
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-block: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.brand { font-family: var(--font-display); font-weight: 700; font-size: 1.25rem; letter-spacing: -.01em; margin-right: auto; display: flex; align-items: center; gap: 8px; }
+.brand svg { color: var(--accent); }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--surface); font-weight: 700; white-space: nowrap;
+}
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.ghost { background: transparent; }
+.btn.danger { color: var(--danger); }
+.btn[disabled] { opacity: .45; cursor: default; }
+
+/* Home / library */
+#home { padding-block: 28px 60px; display: grid; gap: 28px; }
+h1, h2 { font-family: var(--font-display); text-wrap: balance; letter-spacing: -.015em; margin: 0; }
+h1 { font-size: clamp(1.6rem, 4vw, 2.2rem); line-height: 1.15; }
+h2 { font-size: 1.15rem; }
+.lede { color: var(--muted); font-size: 1.05rem; margin: 8px 0 0; max-width: 34rem; }
+.drop {
+  border: 2px dashed var(--line); border-radius: 16px; background: var(--surface);
+  padding: 32px 20px; display: grid; justify-items: center; gap: 12px; text-align: center;
+}
+.drop.over, body.dragging .drop { border-color: var(--accent); background: var(--accent-soft); }
+.drop p { margin: 0; color: var(--muted); }
+.files { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.file {
+  display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+}
+.file .name { font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+.file .meta { color: var(--muted); font-size: .9rem; grid-column: 1; font-variant-numeric: tabular-nums; }
+.file .acts { grid-column: 2; grid-row: 1 / span 3; display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.meter { grid-column: 1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--accent); }
+.tips { color: var(--muted); font-size: .95rem; margin: 0; padding-left: 1.2em; display: grid; gap: 4px; }
+kbd { font-family: inherit; font-size: .85em; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; background: var(--surface); }
+@media (max-width: 560px) {
+  .file { grid-template-columns: 1fr; }
+  .file .acts { grid-column: 1; grid-row: auto; justify-content: flex-start; }
+}
+
+/* Reader */
+#reader { padding-block: 20px calc(var(--bar-h) + 40px); }
+.banner {
+  display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+  background: var(--accent-soft); border-radius: 12px; padding: 12px 16px; margin-bottom: 20px;
+}
+.banner p { margin: 0; flex: 1 1 16rem; }
+.doc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 8px; }
+.doc-title { font-family: var(--font-display); font-weight: 700; font-size: 1.2rem; overflow-wrap: anywhere; min-width: 0; margin: 0; }
+.page-label { color: var(--muted); font-size: .95rem; font-variant-numeric: tabular-nums; text-transform: uppercase; letter-spacing: .06em; }
+.sheet {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+  padding: clamp(20px, 5vw, 44px); font-size: var(--read-size); line-height: 1.7;
+  min-width: 0; overflow-wrap: break-word;
+}
+.sheet p { margin: 0 0 1em; }
+.sheet p:last-child { margin-bottom: 0; }
+.sheet .hd { font-family: var(--font-display); font-weight: 700; font-size: 1.1em; line-height: 1.35; margin-top: .4em; }
+.s { cursor: pointer; border-radius: 4px; padding: 1px 0; transition: background-color .15s; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.s:hover { background: var(--accent-soft); }
+.s.cur { background: var(--mark); color: var(--mark-ink); box-shadow: 0 0 0 2px var(--mark); }
+.s mark { background: var(--mark-word); color: var(--mark-ink); border-radius: 3px; }
+.empty-page { color: var(--muted); font-style: italic; margin: 0; }
+.status { color: var(--muted); }
+.loading { display: grid; gap: 12px; padding-block: 40px; text-align: center; }
+.bar-progress { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; max-width: 22rem; margin: 0 auto; width: 100%; }
+.bar-progress i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+
+/* Player */
+.player {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 6;
+  background: var(--surface); border-top: 1px solid var(--line); box-shadow: var(--shadow);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-top: 10px; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+}
+.player .wrap { display: grid; gap: 10px; }
+.seek { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; color: var(--muted); font-size: .9rem; }
+.seek input { flex: 1; min-width: 0; accent-color: var(--accent); height: 28px; }
+.controls { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; justify-content: space-between; }
+.transport { display: flex; align-items: center; gap: 6px; }
+.icon-btn { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); display: inline-grid; place-items: center; padding: 0; }
+.icon-btn:hover { border-color: var(--accent); }
+.icon-btn[disabled] { opacity: .4; cursor: default; }
+.play { width: 60px; height: 60px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.pager { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.pager input { width: 4.2em; min-height: 40px; text-align: center; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.settings { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.field { display: flex; align-items: center; gap: 6px; font-size: .9rem; color: var(--muted); }
+.field select { min-height: 40px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 0 8px; max-width: 13rem; color: var(--ink); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.toast {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--bar-h) + 16px); z-index: 8;
+  background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; max-width: min(30rem, calc(100vw - 32px)); text-align: center;
+}
+@media (max-width: 560px) {
+  .brand { font-size: 1.1rem; }
+  header.top { gap: 8px; }
+  header.top .btn { padding: 0 12px; }
+  .controls { justify-content: center; }
+  .player .wrap { gap: 6px; }
+  .pager { display: none; }
+  .icon-btn { width: 42px; height: 42px; }
+  .play { width: 54px; height: 54px; }
+  .settings { justify-content: space-between; width: 100%; flex-wrap: nowrap; gap: 6px; }
+  .field { font-size: .8rem; flex-direction: column; align-items: stretch; gap: 2px; flex: 1 1 0; min-width: 0; }
+  .field select { max-width: none; width: 100%; min-height: 38px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+
+
+<header class="top wrap">
+  <div class="brand">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h9a3 3 0 0 1 3 3v11a2.5 2.5 0 0 0-2.5-2.5H4z" fill="none"/><path d="M19 9c1.2 1 1.8 2.3 1.8 3.5S20.2 15 19 16"/></svg>
+    Read Aloud
+  </div>
+  <button class="btn ghost" id="installBtn" type="button" hidden>Install app</button>
+  <button class="btn ghost" id="homeBtn" type="button">My files</button>
+  <button class="btn primary" id="openBtn" type="button">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg>
+    Open PDF
+  </button>
+  <input type="file" id="fileInput" accept="application/pdf,.pdf" multiple hidden>
+</header>
+
+<main class="wrap">
+  <section id="home" hidden>
+    <div>
+      <h1>Listen to your study material</h1>
+      <p class="lede">Open a PDF and it will be read aloud to you, sentence by sentence, with the current sentence highlighted. Your place in each file is saved on this device.</p>
+    </div>
+    <div class="drop" id="drop">
+      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:var(--accent)"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3-3 3 3"/></svg>
+      <button class="btn primary" id="openBtn2" type="button">Choose a PDF</button>
+      <p>or drag a PDF file onto this page</p>
+    </div>
+    <div id="libWrap">
+      <h2>Your files</h2>
+      <ul class="files" id="files"></ul>
+    </div>
+    <div>
+      <h2>Handy to know</h2>
+      <ul class="tips">
+        <li>Click or tap any sentence to start reading from there.</li>
+        <li>Keyboard: <kbd>Space</kbd> play or pause, <kbd>←</kbd> <kbd>→</kbd> previous or next sentence, <kbd>Page Up</kbd> <kbd>Page Down</kbd> change page.</li>
+        <li>Voices come from your device. Some computers and phones offer more natural voices in their speech settings.</li>
+        <li>Scanned PDFs (pictures of pages) have no text to read, so they will show as empty pages.</li>
+      </ul>
+      <p class="status" style="margin-top:10px">
+        <button class="btn ghost" id="exampleBtn" type="button">Try the example text</button>
+      </p>
+    </div>
+  </section>
+
+  <section id="reader" hidden>
+    <div class="banner" id="exampleBanner" hidden>
+      <p><strong>This is example text.</strong> Press play to hear how it works, then open your own PDF.</p>
+      <button class="btn primary" id="openBtn3" type="button">Open my PDF</button>
+    </div>
+    <div class="doc-head">
+      <p class="doc-title" id="docTitle"></p>
+      <span class="page-label" id="pageLabel"></span>
+    </div>
+    <article class="sheet" id="sheet" aria-live="off"></article>
+  </section>
+
+  <section id="loading" class="loading" hidden>
+    <h2 id="loadingTitle">Opening your PDF</h2>
+    <div class="bar-progress"><i id="loadingBar"></i></div>
+    <p class="status" id="loadingText">Getting the text ready…</p>
+  </section>
+</main>
+
+<div class="player" id="player" hidden>
+  <div class="wrap">
+    <div class="seek">
+      <span id="seekLabel">Page 1</span>
+      <input type="range" id="seek" min="1" max="1" value="1" aria-label="Jump to page">
+      <span id="seekMax">1</span>
+    </div>
+    <div class="controls">
+      <div class="transport">
+        <button class="icon-btn" id="prevPage" type="button" aria-label="Previous page" title="Previous page">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/></svg>
+        </button>
+        <button class="icon-btn" id="prevSent" type="button" aria-label="Previous sentence" title="Previous sentence">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <button class="icon-btn play" id="playBtn" type="button" aria-label="Play" title="Play (Space)">
+          <svg id="playIcon" width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>
+          <svg id="pauseIcon" width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden><rect x="6" y="5" width="4.5" height="14" rx="1.2"/><rect x="13.5" y="5" width="4.5" height="14" rx="1.2"/></svg>
+        </button>
+        <button class="icon-btn" id="nextSent" type="button" aria-label="Next sentence" title="Next sentence">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
+        <button class="icon-btn" id="nextPage" type="button" aria-label="Next page" title="Next page">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 17l5-5-5-5M6 17l5-5-5-5"/></svg>
+        </button>
+      </div>
+      <div class="pager">
+        <label for="pageInput">Page</label>
+        <input type="number" id="pageInput" min="1" value="1" inputmode="numeric">
+        <span>of <span id="pageCount">1</span></span>
+      </div>
+      <div class="settings">
+        <label class="field" for="rate">Speed
+          <select id="rate">
+            <option value="0.6">0.6×</option><option value="0.7">0.7×</option><option value="0.8">0.8×</option><option value="0.9">0.9×</option>
+            <option value="1">1×</option><option value="1.1">1.1×</option><option value="1.2">1.2×</option><option value="1.3">1.3×</option>
+            <option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option>
+          </select>
+        </label>
+        <label class="field" for="voice">Voice
+          <select id="voice"><option value="">Default</option></select>
+        </label>
+        <label class="field" for="size">Text
+          <select id="size">
+            <option value="1.05rem">Small</option><option value="1.25rem">Medium</option><option value="1.5rem">Large</option><option value="1.8rem">Extra large</option>
+          </select>
+        </label>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+// On the Android app, speech comes from Android's own text-to-speech through a small bridge.
+if (window.AndroidTTS) (() => {
+  const utts = {}; let n = 0; const listeners = [];
+  window.SpeechSynthesisUtterance = function (text) { this.text = text; this.rate = 1; this.voice = null; this.lang = ''; };
+  const synth = {
+    paused: false, speaking: false, _voices: [],
+    getVoices() {
+      try { this._voices = JSON.parse(AndroidTTS.voices()).map(v => ({ name: v.label, lang: v.lang, voiceURI: v.id, default: false })); } catch (e) {}
+      return this._voices;
+    },
+    speak(u) { const id = 'u' + (++n); utts[id] = u; AndroidTTS.speak(id, String(u.text), Number(u.rate) || 1, u.voice ? u.voice.voiceURI : ''); },
+    cancel() { for (const k in utts) delete utts[k]; AndroidTTS.stop(); },
+    pause() { this.cancel(); }, resume() {},
+    addEventListener(t, f) { if (t === 'voiceschanged') listeners.push(f); }
+  };
+  window.__ttsEvent = (type, id, a, b) => {
+    const u = utts[id]; if (!u) return;
+    if (type === 'boundary') { u.onboundary && u.onboundary({ name: 'word', charIndex: a, charLength: b }); return; }
+    delete utts[id];
+    if (type === 'end') u.onend && u.onend({}); else u.onerror && u.onerror({ error: 'synthesis-failed' });
+  };
+  window.__ttsVoicesChanged = () => listeners.forEach(f => { try { f(); } catch (e) {} });
+  Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
+})();
+</script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const synth = window.speechSynthesis || null;
+  const KEY = 'readaloud:';
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(KEY + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(KEY + k, JSON.stringify(v)); } catch {} },
+    del(k) { try { localStorage.removeItem(KEY + k); } catch {} }
+  };
+
+  // ---------- Example document ----------
+  const EXAMPLE = {
+    id: 'example', name: 'Example: How to study with Read Aloud', example: true,
+    pages: [
+      ['How listening helps you study',
+       'Hearing material read aloud uses a different path into memory than reading silently. Many students find that listening while following the highlighted text helps them stay focused for longer, especially with dense chapters.',
+       'Try this: press the play button below. The sentence being read is highlighted in yellow, and on most devices the current word is marked too. Tap any sentence to jump straight to it.'],
+      ['Making it work for you',
+       'If the voice feels too fast, lower the speed to 0.8 or 0.9. Once you are familiar with a topic, a speed of 1.3 or higher is a quick way to review it.',
+       'Your place is saved automatically. Close the page whenever you like, and the next time you open the same file it picks up from the sentence where you stopped.',
+       'When you are ready, choose Open PDF at the top of the page and pick one of your own files.']
+    ]
+  };
+
+  // ---------- State ----------
+  let doc = null;          // { id, name, pages: [paragraph strings[]] }
+  let model = [];          // per page: { paras: [{hd, from, to}], sents: [string] }
+  let page = 0, sent = 0;
+  let playing = false, runId = 0, wakeLock = null;
+  const settings = Object.assign({ rate: 1, voiceURI: '', size: '1.25rem' }, store.get('settings', {}));
+
+  // ---------- Sentence splitting ----------
+  const segmenter = (window.Intl && Intl.Segmenter) ? new Intl.Segmenter(undefined, { granularity: 'sentence' }) : null;
+  function splitSentences(text) {
+    let parts;
+    if (segmenter) parts = Array.from(segmenter.segment(text), s => s.segment);
+    else parts = text.match(/[^.!?…]+(?:[.!?…]+["'”’)\]]*|$)\s*/g) || [text];
+    const out = [];
+    for (let p of parts) {
+      p = p.trim();
+      if (!p) continue;
+      // Join tiny fragments (e.g. "1." or "Fig.") onto the previous sentence
+      if (out.length && p.length < 4) out[out.length - 1] += ' ' + p;
+      else out.push(p);
+    }
+    return out;
+  }
+  function isHeading(t) {
+    return t.length < 80 && !/[.!?:;,]$/.test(t) && /[A-Za-z]/.test(t) && t.split(' ').length <= 12;
+  }
+  function buildModel(pages) {
+    return pages.map(paras => {
+      const m = { paras: [], sents: [] };
+      for (const para of paras) {
+        const hd = isHeading(para);
+        const ss = hd ? [para] : splitSentences(para);
+        const from = m.sents.length;
+        m.sents.push(...ss);
+        m.paras.push({ hd, from, to: m.sents.length });
+      }
+      return m;
+    });
+  }
+
+  // ---------- PDF text extraction ----------
+  let pdfReady = null;
+  function loadScript(src) {
+    return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('load')); document.head.appendChild(s); });
+  }
+  function loadPdfJs() {
+    if (!pdfReady) {
+      pdfReady = loadScript('pdf.min.js')
+        .then(() => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js'; })
+        .catch(e => { pdfReady = null; throw e; });
+    }
+    return pdfReady;
+  }
+  const PAGE_NUM = /^\s*(page\s*)?\d{1,4}(\s*(of|\/)\s*\d{1,4})?\s*$/i;
+  function itemsToParagraphs(items) {
+    const lines = [];
+    let cur = null;
+    const flush = () => { if (cur && cur.text.trim()) lines.push(cur); cur = null; };
+    for (const it of items) {
+      if (typeof it.str !== 'string') continue;
+      const x = it.transform[4], y = it.transform[5];
+      const h = Math.abs(it.transform[3]) || it.height || 10;
+      if (cur && Math.abs(y - cur.y) > h * 0.6) flush();
+      if (!cur) cur = { text: '', y, h, xEnd: x };
+      if (it.str) {
+        const gap = x - cur.xEnd;
+        if (cur.text && !/\s$/.test(cur.text) && !/^\s/.test(it.str) && gap > h * 0.12) cur.text += ' ';
+        cur.text += it.str;
+        cur.xEnd = x + (it.width || 0);
+        cur.h = Math.max(cur.h, h);
+      }
+      if (it.hasEOL) flush();
+    }
+    flush();
+    const kept = lines.map(l => ({ ...l, text: l.text.replace(/\s+/g, ' ').trim() })).filter(l => l.text && !PAGE_NUM.test(l.text));
+    if (!kept.length) return [];
+    const gaps = [];
+    for (let i = 1; i < kept.length; i++) { const g = kept[i - 1].y - kept[i].y; if (g > 0) gaps.push(g); }
+    gaps.sort((a, b) => a - b);
+    const typical = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 14;
+    const paras = [];
+    let acc = kept[0].text;
+    for (let i = 1; i < kept.length; i++) {
+      const prev = kept[i - 1], line = kept[i];
+      const gap = prev.y - line.y;
+      const newPara = gap > typical * 1.45 || gap < -prev.h || Math.abs(line.h - prev.h) > 1.5 ||
+        (isHeading(prev.text) && prev.text.length < 60 && /[.!?:]$/.test(line.text) === false && prev.h > line.h + 0.5);
+      if (newPara) { paras.push(acc); acc = line.text; continue; }
+      if (/[A-Za-z]-$/.test(acc) && /^[a-z]/.test(line.text)) acc = acc.slice(0, -1) + line.text;
+      else acc += ' ' + line.text;
+    }
+    paras.push(acc);
+    return paras.map(p => p.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  }
+  async function extractPdf(file, onProgress) {
+    await loadPdfJs();
+    const data = new Uint8Array(await file.arrayBuffer());
+    const pdf = await window.pdfjsLib.getDocument({ data, isEvalSupported: false }).promise;
+    const pages = [];
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const pg = await pdf.getPage(p);
+      const tc = await pg.getTextContent();
+      pages.push(itemsToParagraphs(tc.items));
+      pg.cleanup();
+      onProgress(p, pdf.numPages);
+    }
+    pdf.destroy();
+    return pages;
+  }
+
+  // ---------- Library (IndexedDB, this device only) ----------
+  let dbp = null;
+  function db() {
+    if (!dbp) dbp = new Promise((res, rej) => {
+      try {
+        const r = indexedDB.open('readaloud', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('docs', { keyPath: 'id' });
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+      } catch (e) { rej(e); }
+    });
+    return dbp;
+  }
+  async function tx(mode, fn) {
+    const d = await db();
+    return new Promise((res, rej) => {
+      const t = d.transaction('docs', mode); const st = t.objectStore('docs');
+      const r = fn(st); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error);
+    });
+  }
+  const libAll = () => tx('readonly', s => s.getAll()).catch(() => []);
+  const libGet = id => tx('readonly', s => s.get(id)).catch(() => null);
+  const libPut = d => tx('readwrite', s => s.put(d));
+  const libDel = id => tx('readwrite', s => s.delete(id)).catch(() => {});
+
+  // ---------- Views ----------
+  function show(view) {
+    $('home').hidden = view !== 'home';
+    $('reader').hidden = view !== 'reader';
+    $('loading').hidden = view !== 'loading';
+    $('player').hidden = view !== 'reader';
+    $('homeBtn').hidden = view === 'home';
+    if (view !== 'reader') stop();
+    $('toast').hidden = true;
+    window.scrollTo(0, 0);
+  }
+  let toastT;
+  function toast(msg, ms = 4000) {
+    const t = $('toast'); t.textContent = msg; t.hidden = false;
+    clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, ms);
+  }
+  const fmtDate = ts => new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+  async function renderLibrary() {
+    const docs = (await libAll()).sort((a, b) => (store.get('pos:' + b.id, {}).at || b.addedAt) - (store.get('pos:' + a.id, {}).at || a.addedAt));
+    const ul = $('files'); ul.innerHTML = '';
+    $('libWrap').hidden = !docs.length;
+    for (const d of docs) {
+      const pos = store.get('pos:' + d.id, null);
+      const n = d.pages.length;
+      const pct = pos ? Math.round(((pos.page + 1) / n) * 100) : 0;
+      const li = document.createElement('li'); li.className = 'file';
+      li.innerHTML = `<div class="name"></div>
+        <div class="meta"></div>
+        <div class="meter" aria-hidden="true"><i style="width:${pct}%"></i></div>
+        <div class="acts"><button class="btn primary" type="button" data-act="open">${pos ? 'Continue' : 'Start'}</button>
+        <button class="btn ghost danger" type="button" data-act="del">Remove</button></div>`;
+      li.querySelector('.name').textContent = d.name;
+      li.querySelector('.meta').textContent = pos
+        ? `Page ${pos.page + 1} of ${n} · last listened ${fmtDate(pos.at)}`
+        : `${n} page${n === 1 ? '' : 's'} · not started`;
+      li.querySelector('[data-act=open]').onclick = () => openDoc(d);
+      const del = li.querySelector('[data-act=del]');
+      del.onclick = async () => {
+        if (del.dataset.confirm) { await libDel(d.id); store.del('pos:' + d.id); if (store.get('last') === d.id) store.del('last'); renderLibrary(); }
+        else { del.dataset.confirm = '1'; del.textContent = 'Tap again to remove'; setTimeout(() => { if (del.isConnected) { delete del.dataset.confirm; del.textContent = 'Remove'; } }, 4000); }
+      };
+      ul.appendChild(li);
+    }
+  }
+  async function goHome() { show('home'); await renderLibrary(); }
+
+  // ---------- Opening files ----------
+  async function handleFiles(list) {
+    const files = Array.from(list || []).filter(f => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name));
+    if (!files.length) { toast('That file is not a PDF. Please choose a file ending in .pdf.'); return; }
+    let lastDoc = null;
+    for (const [i, file] of files.entries()) {
+      const id = `${file.name}|${file.size}|${file.lastModified}`;
+      let d = await libGet(id);
+      if (!d) {
+        show('loading');
+        $('loadingTitle').textContent = files.length > 1 ? `Opening ${i + 1} of ${files.length}: ${file.name}` : `Opening ${file.name}`;
+        $('loadingBar').style.width = '0%';
+        $('loadingText').textContent = 'Getting the text ready…';
+        try {
+          const pages = await extractPdf(file, (p, n) => {
+            $('loadingBar').style.width = Math.round(p / n * 100) + '%';
+            $('loadingText').textContent = `Reading page ${p} of ${n}…`;
+          });
+          d = { id, name: file.name.replace(/\.pdf$/i, ''), pages, addedAt: Date.now() };
+          try { await libPut(d); } catch { toast('This browser could not save the file for next time, but you can listen to it now.'); }
+        } catch (e) {
+          console.error(e);
+          const msg = /password/i.test(e && (e.name + e.message)) ? 'This PDF is password protected, so it cannot be opened here.'
+            : (e && e.message === 'load') ? 'The PDF reader could not load. Close the app and open it again.'
+            : `Could not open ${file.name}. The file may be damaged.`;
+          toast(msg, 6000);
+          continue;
+        }
+      }
+      lastDoc = d;
+    }
+    if (lastDoc) openDoc(lastDoc); else goHome();
+  }
+
+  function openDoc(d) {
+    doc = d;
+    model = buildModel(d.pages);
+    const pos = d.example ? null : store.get('pos:' + d.id, null);
+    page = pos ? Math.min(pos.page, model.length - 1) : 0;
+    sent = pos ? pos.sent : 0;
+    if (!d.example) store.set('last', d.id);
+    $('exampleBanner').hidden = !d.example;
+    $('docTitle').textContent = d.name;
+    $('seek').max = String(model.length);
+    $('seekMax').textContent = model.length;
+    $('pageCount').textContent = model.length;
+    $('pageInput').max = String(model.length);
+    show('reader');
+    renderPage();
+    const hasText = model.some(m => m.sents.length);
+    if (!hasText) toast('This PDF has no readable text. It may be a scan or a set of images.', 7000);
+    else if (pos && (pos.page > 0 || pos.sent > 0)) toast(`Picking up where you left off on page ${page + 1}.`);
+  }
+
+  // ---------- Rendering ----------
+  function renderPage() {
+    const m = model[page];
+    if (sent >= m.sents.length) sent = Math.max(0, m.sents.length - 1);
+    const sheet = $('sheet'); sheet.innerHTML = '';
+    if (!m.sents.length) {
+      const p = document.createElement('p'); p.className = 'empty-page';
+      p.textContent = 'This page has no readable text. It may be a picture, a chart or a scanned page.';
+      sheet.appendChild(p);
+    }
+    for (const para of m.paras) {
+      const p = document.createElement('p');
+      if (para.hd) p.className = 'hd';
+      for (let i = para.from; i < para.to; i++) {
+        const s = document.createElement('span'); s.className = 's'; s.dataset.i = i;
+        s.textContent = m.sents[i];
+        p.appendChild(s);
+        if (i < para.to - 1) p.appendChild(document.createTextNode(' '));
+      }
+      sheet.appendChild(p);
+    }
+    window.scrollTo(0, 0);
+    $('pageLabel').textContent = `Page ${page + 1} of ${model.length}`;
+    $('seek').value = String(page + 1);
+    $('seekLabel').textContent = `Page ${page + 1}`;
+    $('pageInput').value = String(page + 1);
+    updateButtons();
+    markCurrent(true);
+  }
+  let curEl = null;
+  function markCurrent(scroll) {
+    if (curEl) { curEl.classList.remove('cur'); curEl.textContent = curEl.textContent; }
+    curEl = $('sheet').querySelector(`.s[data-i="${sent}"]`);
+    if (curEl) { curEl.classList.add('cur'); if (scroll) keepVisible(curEl); }
+    savePos();
+  }
+  function markWord(start, len) {
+    if (!curEl) return;
+    const text = model[page].sents[sent];
+    if (!len) { const mm = /^[^\s]+/.exec(text.slice(start)); len = mm ? mm[0].length : 0; }
+    if (!len) return;
+    curEl.innerHTML = '';
+    curEl.append(text.slice(0, start));
+    const mk = document.createElement('mark'); mk.textContent = text.slice(start, start + len);
+    curEl.append(mk, text.slice(start + len));
+  }
+  function keepVisible(el) {
+    const r = el.getBoundingClientRect();
+    const barH = $('player').offsetHeight || 0;
+    const topLimit = (document.querySelector('header.top').offsetHeight || 70) + 16, bottomLimit = window.innerHeight - barH - 24;
+    if (r.top < topLimit || r.bottom > bottomLimit) {
+      const target = window.scrollY + r.top - (topLimit + (bottomLimit - topLimit) / 3);
+      const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: Math.max(0, target), behavior: reduce ? 'auto' : 'smooth' });
+    }
+  }
+  function updateButtons() {
+    const playIt = playing;
+    $('playIcon').toggleAttribute('hidden', playIt); $('pauseIcon').toggleAttribute('hidden', !playIt);
+    $('playBtn').setAttribute('aria-label', playIt ? 'Pause' : 'Play');
+    $('playBtn').title = playIt ? 'Pause (Space)' : 'Play (Space)';
+    $('prevPage').disabled = page <= 0;
+    $('nextPage').disabled = page >= model.length - 1;
+    $('prevSent').disabled = page <= 0 && sent <= 0;
+    $('nextSent').disabled = page >= model.length - 1 && sent >= model[page].sents.length - 1;
+  }
+  function savePos() {
+    if (!doc || doc.example) return;
+    store.set('pos:' + doc.id, { page, sent, at: Date.now() });
+  }
+
+  // ---------- Voices ----------
+  let voices = [];
+  function loadVoices() {
+    if (!synth) return;
+    voices = synth.getVoices();
+    const sel = $('voice');
+    const lang = (navigator.language || 'en').slice(0, 2).toLowerCase();
+    const sorted = voices.slice().sort((a, b) => {
+      const al = a.lang.toLowerCase().startsWith(lang) ? 0 : 1, bl = b.lang.toLowerCase().startsWith(lang) ? 0 : 1;
+      return al - bl || a.lang.localeCompare(b.lang) || a.name.localeCompare(b.name);
+    });
+    sel.innerHTML = '<option value="">Device default</option>';
+    for (const v of sorted) {
+      const o = document.createElement('option'); o.value = v.voiceURI;
+      o.textContent = `${v.name.replace(/^Microsoft |^Google /, '')} (${v.lang})`;
+      sel.appendChild(o);
+    }
+    sel.value = voices.some(v => v.voiceURI === settings.voiceURI) ? settings.voiceURI : '';
+  }
+  const currentVoice = () => voices.find(v => v.voiceURI === settings.voiceURI) || null;
+
+  // ---------- Speech ----------
+  function chunk(text) {
+    // Long sentences are split so browsers do not cut them off part-way.
+    const out = []; let start = 0;
+    while (text.length - start > 220) {
+      const slice = text.slice(start, start + 220);
+      let cut = Math.max(slice.lastIndexOf(', '), slice.lastIndexOf('; '), slice.lastIndexOf(': '), slice.lastIndexOf(' – '));
+      if (cut < 80) cut = slice.lastIndexOf(' ');
+      if (cut < 40) cut = 220;
+      out.push({ text: text.slice(start, start + cut + 1), start });
+      start += cut + 1;
+      while (text[start] === ' ') start++;
+    }
+    if (start < text.length) out.push({ text: text.slice(start), start });
+    return out;
+  }
+  function speakCurrent() {
+    const my = ++runId;
+    synth.cancel();
+    const m = model[page];
+    if (!m.sents.length) { setTimeout(() => { if (my === runId) advance(); }, 300); return; }
+    const parts = chunk(m.sents[sent]);
+    let k = 0;
+    const next = () => {
+      if (my !== runId || !playing) return;
+      if (k >= parts.length) { advance(); return; }
+      const c = parts[k++];
+      const u = new SpeechSynthesisUtterance(c.text);
+      const v = currentVoice();
+      if (v) { u.voice = v; u.lang = v.lang; }
+      u.rate = settings.rate;
+      u.onboundary = e => { if (my === runId && (!e.name || e.name === 'word')) markWord(c.start + e.charIndex, e.charLength); };
+      u.onend = () => next();
+      u.onerror = e => {
+        if (my !== runId || e.error === 'interrupted' || e.error === 'canceled') return;
+        stop(); toast('Your device stopped the speech. Press play to try again, or pick a different voice.');
+      };
+      synth.speak(u);
+      if (synth.paused) synth.resume();
+    };
+    setTimeout(next, 80);
+  }
+  function advance() {
+    if (sent < model[page].sents.length - 1) { sent++; markCurrent(true); updateButtons(); speakCurrent(); return; }
+    if (page < model.length - 1) { page++; sent = 0; renderPage(); speakCurrent(); return; }
+    stop(); toast('You reached the end of this file.');
+  }
+  function play() {
+    if (!synth) { toast('This browser cannot read text aloud. Try Chrome, Edge or Safari.', 6000); return; }
+    if (!model.length) return;
+    playing = true; updateButtons(); speakCurrent();
+    try { navigator.wakeLock && navigator.wakeLock.request('screen').then(l => { wakeLock = l; }).catch(() => {}); } catch {}
+  }
+  function stop() {
+    if (!playing) return;
+    playing = false; runId++;
+    if (synth) synth.cancel();
+    if (curEl) curEl.textContent = curEl.textContent;
+    updateButtons(); savePos();
+    try { wakeLock && wakeLock.release(); } catch {} wakeLock = null;
+  }
+  const toggle = () => playing ? stop() : play();
+  function goTo(p, s, keepPlaying = playing) {
+    p = Math.max(0, Math.min(model.length - 1, p));
+    const pageChanged = p !== page;
+    page = p; sent = Math.max(0, s);
+    if (pageChanged) renderPage(); else { markCurrent(true); updateButtons(); }
+    if (keepPlaying) { playing = true; updateButtons(); speakCurrent(); }
+  }
+  function stepSentence(d) {
+    if (d > 0) {
+      if (sent < model[page].sents.length - 1) goTo(page, sent + 1);
+      else if (page < model.length - 1) goTo(page + 1, 0);
+    } else {
+      if (sent > 0) goTo(page, sent - 1);
+      else if (page > 0) goTo(page - 1, Math.max(0, model[page - 1].sents.length - 1));
+    }
+  }
+
+  // ---------- Wiring ----------
+  const pick = () => $('fileInput').click();
+  $('openBtn').onclick = pick; $('openBtn2').onclick = pick; $('openBtn3').onclick = pick;
+  $('fileInput').onchange = e => { handleFiles(e.target.files); e.target.value = ''; };
+  $('homeBtn').onclick = goHome;
+  $('exampleBtn').onclick = () => openDoc(EXAMPLE);
+  $('playBtn').onclick = toggle;
+  $('prevSent').onclick = () => stepSentence(-1);
+  $('nextSent').onclick = () => stepSentence(1);
+  $('prevPage').onclick = () => goTo(page - 1, 0);
+  $('nextPage').onclick = () => goTo(page + 1, 0);
+  $('seek').oninput = e => { const p = +e.target.value - 1; $('seekLabel').textContent = `Page ${p + 1}`; };
+  $('seek').onchange = e => goTo(+e.target.value - 1, 0);
+  $('pageInput').onchange = e => { const v = parseInt(e.target.value, 10); if (v >= 1) goTo(v - 1, 0); else e.target.value = page + 1; };
+  $('sheet').onclick = e => {
+    const s = e.target.closest('.s'); if (!s) return;
+    goTo(page, +s.dataset.i, true);
+  };
+  $('rate').value = String(settings.rate);
+  if (!$('rate').value) $('rate').value = '1';
+  $('rate').onchange = e => { settings.rate = +e.target.value; store.set('settings', settings); if (playing) speakCurrent(); };
+  $('voice').onchange = e => { settings.voiceURI = e.target.value; store.set('settings', settings); if (playing) speakCurrent(); };
+  $('size').value = settings.size;
+  document.documentElement.style.setProperty('--read-size', settings.size);
+  $('size').onchange = e => { settings.size = e.target.value; document.documentElement.style.setProperty('--read-size', settings.size); store.set('settings', settings); if (curEl) keepVisible(curEl); };
+  if (synth) { loadVoices(); synth.addEventListener ? synth.addEventListener('voiceschanged', loadVoices) : (synth.onvoiceschanged = loadVoices); }
+
+  document.addEventListener('keydown', e => {
+    if ($('reader').hidden || e.altKey || e.ctrlKey || e.metaKey) return;
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+    if (e.key === ' ' && tag !== 'button') { e.preventDefault(); toggle(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); stepSentence(1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); stepSentence(-1); }
+    else if (e.key === 'PageDown') { e.preventDefault(); goTo(page + 1, 0); }
+    else if (e.key === 'PageUp') { e.preventDefault(); goTo(page - 1, 0); }
+  });
+
+  // Drag and drop anywhere
+  let dragDepth = 0;
+  addEventListener('dragenter', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); dragDepth++; document.body.classList.add('dragging'); } });
+  addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) document.body.classList.remove('dragging'); });
+  addEventListener('dragover', e => e.preventDefault());
+  addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging'); if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files); });
+
+  // Keep page padding in step with the player height
+  const ro = window.ResizeObserver ? new ResizeObserver(() => document.documentElement.style.setProperty('--bar-h', $('player').offsetHeight + 'px')) : null;
+  if (ro) ro.observe($('player'));
+
+  addEventListener('pagehide', () => { savePos(); if (synth) synth.cancel(); });
+
+  // ---------- Installable app ----------
+  if ('serviceWorker' in navigator && !window.AndroidTTS) navigator.serviceWorker.register('sw.js').catch(() => {});
+  // The Android app hands over PDFs opened from the Files app or shared from another app.
+  window.__openPdfFiles = files => handleFiles(files);
+  // Android back button: from the reader go back to My files; from My files let the app close.
+  window.__back = () => { if (!$('reader').hidden || !$('loading').hidden) { goHome(); return true; } return false; };
+  window.__openShared = async (name, url) => {
+    try { const b = await (await fetch(url)).blob(); handleFiles([new File([b], name, { type: 'application/pdf', lastModified: 0 })]); }
+    catch (e) { toast('Could not open that PDF. Try opening it with the Open PDF button.'); }
+  };
+  let installEvt = null;
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('installBtn').hidden = false; });
+  $('installBtn').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; $('installBtn').hidden = true; };
+  addEventListener('appinstalled', () => { $('installBtn').hidden = true; toast('Read Aloud is installed. Find it on your home screen.'); });
+  if ('launchQueue' in window) launchQueue.setConsumer(async p => { if (p.files && p.files.length) handleFiles(await Promise.all(p.files.map(h => h.getFile()))); });
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+  // ---------- Start ----------
+  (async () => {
+    const lastId = store.get('last', null);
+    const last = lastId ? await libGet(lastId) : null;
+    if (last) openDoc(last);
+    else {
+      const all = await libAll();
+      if (all.length) goHome(); else openDoc(EXAMPLE);
+    }
+  })();
+})();
+</script>
+
+</body>
+</html>
