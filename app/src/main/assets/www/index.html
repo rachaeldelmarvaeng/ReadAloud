@@ -168,6 +168,8 @@ kbd { font-family: inherit; font-size: .85em; border: 1px solid var(--line); bor
 }
 @media (max-width: 560px) {
   .brand { font-size: 1.1rem; }
+  header.top { flex-wrap: nowrap; }
+  .brand-name { display: none; }
   header.top { gap: 8px; }
   header.top .btn { padding: 0 12px; }
   .controls { justify-content: center; }
@@ -188,7 +190,7 @@ kbd { font-family: inherit; font-size: .85em; border: 1px solid var(--line); bor
 <header class="top wrap">
   <div class="brand">
     <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h9a3 3 0 0 1 3 3v11a2.5 2.5 0 0 0-2.5-2.5H4z" fill="none"/><path d="M19 9c1.2 1 1.8 2.3 1.8 3.5S20.2 15 19 16"/></svg>
-    Read Aloud
+    <span class="brand-name">Read Aloud</span>
   </div>
   <button class="btn ghost" id="installBtn" type="button" hidden>Install app</button>
   <button class="btn ghost" id="homeBtn" type="button">My files</button>
