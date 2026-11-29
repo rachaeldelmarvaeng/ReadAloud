@@ -392,12 +392,24 @@ if (window.AndroidTTS) (() => {
     return t.length < 80 && !/[.!?:;,]$/.test(t) && /[A-Za-z]/.test(t) && t.split(' ').length <= 12;
   }
   // List bullets, including the private symbols some PDF fonts use for them.
-  const BULLETS = '•◦▪▫●○■□►▸‣⁃∙\uF0B7\uF0A7\uF0A8\uF076\uF0D8\uF0FC\uF06E';
+  // List markers: bullets, checkboxes, arrows and stars, including the private symbols
+  // that Symbol and Wingdings fonts use for them.
+  const BULLETS = '•◦▪▫●○■□▢◆◇❖◘◙►▸▹▶➢➣➤➔→⇒✓✔✗✘★☆✦✧❏❐❑❒☐☑☒‣⁃∙' +
+    '\uF0B7\uF0A7\uF0A8\uF076\uF0D8\uF0FC\uF06E\uF071\uF06F\uF070\uF0FE\uF0FD\uF0E0\uF0E8\uF0D2\uF0A2\uF0AE';
   const BULLET_SPLIT = new RegExp('\\s*(?=[' + BULLETS + ']\\s)');
   const BULLET_LEAD = new RegExp('^\\s*[' + BULLETS + ']\\s');
+  // Numbered items ("... others? 3. What are ...") start a new line when they follow the end of a sentence.
+  const NUM_SPLIT = /(?<=[.?!:;]["'”’)]?)\s+(?=\d{1,2}[.)]\s+["'“‘(]?[A-Z])/;
+  // A symbol the PDF font could not show between numbers: "11?28?30" is a reference, "3?4" a range.
+  const ODD = '[\\uE000-\\uF8FF\\uFFFD\\u0000-\\u0008\\u000E-\\u001F]';
+  const ODD3 = new RegExp('(\\d)\\s*' + ODD + '\\s*(\\d+)\\s*' + ODD + '\\s*(\\d)', 'g');
+  const ODD2 = new RegExp('(\\d)\\s*' + ODD + '\\s*(\\d)', 'g');
+  const fixGlyphs = t => t.replace(ODD3, '$1:$2–$3').replace(ODD2, '$1–$2');
   function splitBullets(paras) {
     const out = [];
-    for (const para of paras) for (const piece of para.split(BULLET_SPLIT)) if (piece.trim()) out.push(piece.trim());
+    for (const para of paras)
+      for (const piece of fixGlyphs(para).split(BULLET_SPLIT))
+        for (const item of piece.split(NUM_SPLIT)) if (item.trim()) out.push(item.trim());
     return out;
   }
   // Page headers and footers: text at the top or bottom of a page that repeats on many pages
