@@ -408,7 +408,7 @@ if (window.AndroidTTS) (() => {
     if (withText < 3) return new Set();
     const counts = new Map();
     for (const paras of pages) {
-      const edge = new Set([paras[0], paras[paras.length - 1]].filter(Boolean).map(hfKey));
+      const edge = new Set([...paras.slice(0, 3), ...paras.slice(-3)].map(hfKey));
       for (const k of edge) if (k.length <= 120) counts.set(k, (counts.get(k) || 0) + 1);
     }
     const need = Math.max(3, Math.ceil(withText * 0.25));
@@ -419,9 +419,12 @@ if (window.AndroidTTS) (() => {
     return pages.map(rawParas => {
       const m = { paras: [], sents: [] };
       const paras = splitBullets(rawParas);
+      // Peel repeated lines off the top and bottom edges (a footer can be two lines).
+      const hfIdx = new Set();
+      for (let i = 0; i < Math.min(3, paras.length) && hfSet.has(hfKey(paras[i])); i++) hfIdx.add(i);
+      for (let i = paras.length - 1; i >= Math.max(0, paras.length - 3) && hfSet.has(hfKey(paras[i])); i--) hfIdx.add(i);
       for (const [pi, para] of paras.entries()) {
-        const edge = pi === 0 || pi === paras.length - 1;
-        if (edge && hfSet.has(hfKey(para))) {
+        if (hfIdx.has(pi)) {
           const from = m.sents.length; m.sents.push(para);
           m.paras.push({ hf: true, from, to: m.sents.length });
           continue;
