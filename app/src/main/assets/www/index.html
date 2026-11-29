@@ -132,6 +132,9 @@ kbd { font-family: inherit; font-size: .85em; border: 1px solid var(--line); bor
 .s { cursor: pointer; border-radius: 4px; padding: 1px 0; transition: background-color .15s; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .s:hover { background: var(--accent-soft); }
 .s.cur { background: var(--mark); color: var(--mark-ink); box-shadow: 0 0 0 2px var(--mark); }
+.sheet p.hf { font-size: .7em; color: var(--muted); text-transform: none; letter-spacing: .02em; }
+.sheet p.hf .s { cursor: default; }
+.sheet p.li { padding-left: 1.2em; text-indent: -1.2em; margin-bottom: .5em; }
 .s.verse { color: var(--muted); }
 .s.verse.cur { color: var(--mark-ink); }
 a.ref { color: var(--accent); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
@@ -388,15 +391,47 @@ if (window.AndroidTTS) (() => {
   function isHeading(t) {
     return t.length < 80 && !/[.!?:;,]$/.test(t) && /[A-Za-z]/.test(t) && t.split(' ').length <= 12;
   }
+  // List bullets, including the private symbols some PDF fonts use for them.
+  const BULLETS = '•◦▪▫●○■□►▸‣⁃∙\uF0B7\uF0A7\uF0A8\uF076\uF0D8\uF0FC\uF06E';
+  const BULLET_SPLIT = new RegExp('\\s*(?=[' + BULLETS + ']\\s)');
+  const BULLET_LEAD = new RegExp('^\\s*[' + BULLETS + ']\\s');
+  function splitBullets(paras) {
+    const out = [];
+    for (const para of paras) for (const piece of para.split(BULLET_SPLIT)) if (piece.trim()) out.push(piece.trim());
+    return out;
+  }
+  // Page headers and footers: text at the top or bottom of a page that repeats on many pages
+  // (page numbers ignored). They stay on screen, greyed out, and are not read.
+  const hfKey = t => t.toLowerCase().replace(/\d+/g, '#').replace(/\s+/g, ' ').trim();
+  function findHeadersFooters(pages) {
+    const withText = pages.filter(p => p.length).length;
+    if (withText < 3) return new Set();
+    const counts = new Map();
+    for (const paras of pages) {
+      const edge = new Set([paras[0], paras[paras.length - 1]].filter(Boolean).map(hfKey));
+      for (const k of edge) if (k.length <= 120) counts.set(k, (counts.get(k) || 0) + 1);
+    }
+    const need = Math.max(3, Math.ceil(withText * 0.25));
+    return new Set([...counts].filter(([, n]) => n >= need).map(([k]) => k));
+  }
   function buildModel(pages) {
-    return pages.map(paras => {
+    const hfSet = findHeadersFooters(pages);
+    return pages.map(rawParas => {
       const m = { paras: [], sents: [] };
-      for (const para of paras) {
-        const hd = isHeading(para);
+      const paras = splitBullets(rawParas);
+      for (const [pi, para] of paras.entries()) {
+        const edge = pi === 0 || pi === paras.length - 1;
+        if (edge && hfSet.has(hfKey(para))) {
+          const from = m.sents.length; m.sents.push(para);
+          m.paras.push({ hf: true, from, to: m.sents.length });
+          continue;
+        }
+        const li = BULLET_LEAD.test(para);
+        const hd = !li && isHeading(para);
         const ss = hd ? [para] : splitSentences(para);
         const from = m.sents.length;
         m.sents.push(...ss);
-        m.paras.push({ hd, from, to: m.sents.length });
+        m.paras.push({ hd, li, from, to: m.sents.length });
       }
       return m;
     });
@@ -435,6 +470,7 @@ if (window.AndroidTTS) (() => {
       m.meta = m.sents.map(() => ({}));
       for (const para of m.paras) {
         let i = para.from;
+        if (para.hf) { for (; i < para.to; i++) m.meta[i].skip = true; continue; }
         if (pending) {
           // Skip sentences that start with a verse number in the range, plus the sentences in between,
           // until the last verse of the range has started.
@@ -691,9 +727,12 @@ if (window.AndroidTTS) (() => {
     for (const para of m.paras) {
       const p = document.createElement('p');
       if (para.hd) p.className = 'hd';
+      if (para.li) p.className = 'li';
+      if (para.hf) p.className = 'hf';
       for (let i = para.from; i < para.to; i++) {
         const s = document.createElement('span'); s.className = 's'; s.dataset.i = i;
-        if (m.meta[i].skip) { s.classList.add('verse'); s.title = 'Not read aloud: opens on Bible Gateway'; }
+        if (m.meta[i].skip && !para.hf) { s.classList.add('verse'); s.title = 'Not read aloud: opens on Bible Gateway'; }
+        if (para.hf) s.title = 'Page header or footer: not read aloud';
         sentNode(s, i);
         p.appendChild(s);
         if (i < para.to - 1) p.appendChild(document.createTextNode(' '));
@@ -775,7 +814,10 @@ if (window.AndroidTTS) (() => {
   // Verse numbers ("28 Come to me ... rest. 29 Take my yoke") stay on screen but are not
   // spoken. They are blanked with spaces so word highlighting keeps its place.
   const VERSE = /(^|[.!?;:]["'”’)\]]*\s+)(\d{1,3})(?=\s+["'“‘(]?[A-Z])/g;
+  const BULLET_ANY = new RegExp('[' + BULLETS + ']|^\\s*[-–](?=\\s)', 'g');
   function speechText(text) {
+    // Bullets stay on screen but are not spoken ("filled circle").
+    text = text.replace(BULLET_ANY, c => ' '.repeat(c.length));
     return text.replace(VERSE, (m, pre, num) => (+num >= 1 && +num <= 176) ? pre + ' '.repeat(num.length) : m);
   }
   function chunk(text) {
